@@ -24,40 +24,50 @@ struct ReviewView: View {
     var body: some View {
         if let item = store.current {
             NavigationStack {
-                VStack(spacing: 0) {
-                    PictureView(item: item, live: panel == nil && !item.busy)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if panel != nil && width == .compact {
-                        // The whole picture stays in sight above the panel.
-                        Color.clear.frame(height: panelHeight)
-                    } else {
-                        controls(item)
-                            .frame(maxWidth: 640)
-                            .disabled(panel != nil)
+                GeometryReader { geo in
+                    // The whole picture stays in sight while a panel is open:
+                    // above it, or beside it on a wide screen.
+                    let beside = geo.size.width > geo.size.height
+                    let stack = beside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                    stack {
+                        VStack(spacing: 0) {
+                            PictureView(item: item, live: panel == nil && !item.busy)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if panel == nil {
+                                controls(item).frame(maxWidth: 640)
+                            }
+                        }
+                        if let panel {
+                            if width == .compact {
+                                Color.clear.frame(height: panelHeight)   // the sheet's place
+                            } else {
+                                content(panel)
+                                    .frame(width: beside ? 380 : 520, height: panelHeight + 40)
+                                    .background(Color(.secondarySystemBackground))
+                                    .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+                                    .padding(16)
+                            }
+                        }
                     }
+                    .frame(width: geo.size.width, height: geo.size.height)
                 }
                 .background(Color.black.ignoresSafeArea())
                 .toolbar { toolbar(item) }
                 .navigationBarTitleDisplayMode(.inline)
             }
             // The system's sheet for the clean files comes when the panel is gone.
-            .sheet(item: $panel, onDismiss: { outgoing = store.pendingExport != nil }) { panel in
-                Group {
-                    switch panel {
-                    case .look: LookPanel()
-                    case .export: ExportPanel { store.startChecking(all: $0) }
-                    }
-                }
-                .environment(store)
-                .tint(.white)
-                .preferredColorScheme(.dark)
-                .presentationDetents([.height(panelHeight), .large])
-                .presentationBackgroundInteraction(.enabled(upThrough: .height(panelHeight)))
-                .presentationDragIndicator(.visible)
+            .sheet(item: sheet, onDismiss: { outgoing = store.pendingExport != nil }) { panel in
+                content(panel)
+                    .environment(store)
+                    .tint(.white)
+                    .preferredColorScheme(.dark)
+                    .presentationDetents([.height(panelHeight), .large])
+                    .presentationBackgroundInteraction(.enabled(upThrough: .height(panelHeight)))
+                    .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $outgoing, onDismiss: { store.finishExport(false) }) { Outgoing().environment(store) }
             .onChange(of: store.pendingExport?.id) { _, id in
-                if id == nil { outgoing = false } else if panel == nil { outgoing = true }
+                if id == nil { outgoing = false } else if panel == nil || width != .compact { outgoing = true }
             }
             .confirmationDialog(L.leaveTitle, isPresented: $leaving, titleVisibility: .visible) {
                 Button(L.leave, role: .destructive) { store.close() }
@@ -66,6 +76,20 @@ struct ReviewView: View {
                 Text(L.leaveText)
             }
             .addFiles(photos: $photos, files: $files)
+        }
+    }
+
+    /// On iPhone the panels are sheets; elsewhere they are part of the page.
+    private var sheet: Binding<Panel?> {
+        Binding(get: { width == .compact ? panel : nil }, set: { if width == .compact { panel = $0 } })
+    }
+
+    @ViewBuilder
+    private func content(_ panel: Panel) -> some View {
+        let close: () -> Void = { withAnimation { self.panel = nil } }
+        switch panel {
+        case .look: LookPanel(close: close)
+        case .export: ExportPanel(close: close) { store.startChecking(all: $0) }
         }
     }
 
@@ -237,7 +261,7 @@ private struct StatusRow: View {
         switch item.status {
         case .waiting: L.waiting
         case .analyzing: item.kind == .video ? L.analyzing(item.progress) : L.analyzing
-        case .review: L.seeAFace
+        case .review: L.toCheck(item.doubts)
         case .ready: item.edits == Edits() ? L.seeAFace : L.covered(item.faces ?? 0)
         case .noFaces: L.noFaceFound
         case .exporting: item.kind == .video ? L.exporting(item.progress) : L.preparing
@@ -249,7 +273,7 @@ private struct StatusRow: View {
     private var detail: String? {
         if let notice = store.notice { return notice }
         switch item.status {
-        case .review: return L.covered(item.faces ?? 0) + ", " + L.toCheck(item.doubts)
+        case .review: return L.covered(item.faces ?? 0)
         case .ready:
             if item.edits == Edits() { return L.covered(item.faces ?? 0) }
             return item.edits.byHand > 0 ? L.byHand(item.edits.byHand) : nil

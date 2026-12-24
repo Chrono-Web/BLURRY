@@ -7,6 +7,8 @@
   are exported together. The guided steps, the editing screen and the queue page are gone.
 - iPhone and iPad: photos are also searched on their side and upside down, so tilted faces the
   detector missed are found (a result found only that way needs a score of 0.85 or more).
+- iPhone and iPad: detection runs on the CPU only. On some systems Core ML's own choice (GPU or
+  Neural Engine) lost faces that the CPU, like the Python engine, finds.
 - iPhone and iPad: a page says who made Blurry, and why.
 
 ## [0.1.2] — 2026-10-04

@@ -15,11 +15,6 @@ final class ParityTests: XCTestCase {
         try identicalOnEnginePixels(try detector())
     }
 
-    /// The same on the CPU alone, as the app detects in the background.
-    func testDetectionIdenticalOnEnginePixelsCPUOnly() throws {
-        try identicalOnEnginePixels(FaceDetector(level: Levels.shared.mostSensitive, computeUnits: .cpuOnly))
-    }
-
     private func identicalOnEnginePixels(_ det: FaceDetector) throws {
         let fixtures = Reference.fixtures()
         XCTAssertFalse(fixtures.isEmpty)

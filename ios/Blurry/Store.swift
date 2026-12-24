@@ -166,11 +166,10 @@ final class Store {
     }
 
     /// False while the app is in the background. Work goes on there only if
-    /// iOS grants it (BackgroundWork, iOS 26), with detection on the CPU.
+    /// iOS grants it (BackgroundWork, iOS 26).
     var active = true {
         didSet {
             guard active && !oldValue else { return }
-            engine.inBackground.set(false)
             pump()
         }
     }
@@ -922,13 +921,12 @@ final class Store {
     }
 
     /// The app left the screen: the work goes on if iOS granted the time
-    /// (detection then on the CPU), otherwise it stops and starts again on
+    /// (detection runs on the CPU, which iOS allows there), otherwise it stops and starts again on
     /// return. Decoded pictures are dropped, and the copies nothing needs removed.
     func didEnterBackground() {
         active = false
         peeking = false
         stopPlaying()
-        engine.inBackground.set(true)
         if !background.granted { stopWork() }
         Task { await engine.forget() }
         Privacy.clearCopies(keeping: Set(items.compactMap(\.videoURL)).union(pendingExport?.urls ?? []))

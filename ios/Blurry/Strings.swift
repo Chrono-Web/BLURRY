@@ -9,7 +9,7 @@ enum L {
     private static func t(_ it: String, _ en: String) -> String { italian ? it : en }
 
     // First screen, and adding files
-    static var homeTitle: String { t("Copri i volti prima di condividere", "Cover faces before you share") }
+    static var homeTitle: String { t("Copri i volti prima\ndi condividere", "Cover faces\nbefore you share") }
     static var choosePhotos: String { t("Scegli foto e video", "Choose Photos and Videos") }
     static var chooseFiles: String { t("Prendi dai File", "Take from Files") }
     static var addFiles: String { t("Aggiungi foto o video", "Add photos or videos") }
@@ -151,8 +151,8 @@ enum L {
     static var audioGone: String { t("Audio tolto", "Sound removed") }
     static var audioStays: String { t("L'audio resta: una voce si può riconoscere", "The sound stays: a voice can be recognised") }
     static var lookAgain: String {
-        t("Blurry può non vedere un volto. Guarda l'immagine qui sopra prima di condividere.",
-          "Blurry can miss a face. Look at the picture above before you share.")
+        t("Blurry può non vedere un volto. Guarda bene l'immagine prima di condividere.",
+          "Blurry can miss a face. Look at the picture carefully before you share.")
     }
     static var lookAgainAll: String {
         t("Blurry può non vedere un volto. Guardali uno per uno prima di condividere.",

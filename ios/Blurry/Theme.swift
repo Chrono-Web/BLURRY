@@ -32,6 +32,12 @@ extension View {
         buttonStyle(.bordered).controlSize(.large)
     }
 
+    /// On iPad, a sheet tall enough for a page of text.
+    @ViewBuilder
+    func pageSized() -> some View {
+        if #available(iOS 18.0, *) { presentationSizing(.page) } else { self }
+    }
+
     /// The tools under the picture: glass where the system has it.
     @ViewBuilder
     func toolStyle() -> some View {

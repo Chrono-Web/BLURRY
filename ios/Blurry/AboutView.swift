@@ -9,8 +9,13 @@ struct AboutView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                MascotView(greet: false)
-                    .frame(width: 72, height: 72)
+                ZStack {
+                    CornerTicks(length: 11)
+                        .stroke(accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 72, height: 72)
+                    MascotView(greet: false)
+                        .frame(width: 60, height: 60)
+                }
                 Text(L.aboutHeading)
                     .font(.title.bold())
                     .fixedSize(horizontal: false, vertical: true)
@@ -61,5 +66,6 @@ struct AboutSheet: View {
                 }
         }
         .preferredColorScheme(.dark)
+        .pageSized()
     }
 }

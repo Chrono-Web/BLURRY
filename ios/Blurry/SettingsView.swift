@@ -17,7 +17,10 @@ struct SettingsView: View {
                         Text(L.modeSolid).tag("solid")
                         Text(L.modePixel).tag("pixel")
                     }
-                    LabeledContent(L.margin) { MarginSlider(padding: $store.padding) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L.margin)
+                        MarginSlider(padding: $store.padding)
+                    }
                     Button(L.restoreDefaults) {
                         store.level = "high"
                         store.mode = "solid"

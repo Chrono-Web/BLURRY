@@ -4,7 +4,7 @@ import SwiftUI
 /// picture above.
 struct LookPanel: View {
     @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
 
     var body: some View {
         @Bindable var store = store
@@ -40,7 +40,7 @@ struct LookPanel: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button { dismiss() } label: { Image(systemName: "checkmark") }
+                    Button { close() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel(L.doneEditing)
                 }
             }
@@ -59,7 +59,7 @@ struct LookPanel: View {
 /// file is safe: only the user, looking at it, can.
 struct ExportPanel: View {
     @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     /// Close, and go and look at the uncertain ones (true: of every file).
     let check: (Bool) -> Void
 
@@ -97,7 +97,7 @@ struct ExportPanel: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { close() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(L.close)
                         .disabled(store.isExporting)
                 }
@@ -105,7 +105,7 @@ struct ExportPanel: View {
         }
         .interactiveDismissDisabled(store.isExporting)
         // The clean files are ready: this panel makes way for the system's sheet.
-        .onChange(of: store.pendingExport?.id) { _, id in if id != nil { dismiss() } }
+        .onChange(of: store.pendingExport?.id) { _, id in if id != nil { close() } }
         .onAppear {
             // With something to look at elsewhere, say so from the start.
             all = store.items.count > 1 && store.items.contains { $0.needsCheck && $0.id != store.currentID }
@@ -174,7 +174,7 @@ struct ExportPanel: View {
         } else if (doubts > 0 || empty) && !anyway {
             VStack(spacing: 2) {
                 Button {
-                    dismiss()
+                    close()
                     if doubts > 0 { check(all) }
                     else if let id = chosen.first(where: { $0.status == .noFaces })?.id { store.open(id) }
                 } label: {

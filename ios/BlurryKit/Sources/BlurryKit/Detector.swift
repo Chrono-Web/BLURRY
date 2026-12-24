@@ -23,7 +23,10 @@ public final class FaceDetector {
     private let levels: Levels
     private static let strides = [8, 16, 32]
 
-    public init(level: String? = nil, computeUnits: MLComputeUnits = .all, levels: Levels = .shared) throws {
+    /// On the CPU: the GPU and the Neural Engine round the scores, and on some
+    /// systems lose faces the CPU finds (ISS038-E-054970: 4 boxes instead of 8).
+    /// Only the CPU gives the Python engine's boxes (ParityTests).
+    public init(level: String? = nil, computeUnits: MLComputeUnits = .cpuOnly, levels: Levels = .shared) throws {
         self.levels = levels
         self.level = try levels.get(level ?? levels.defaultLevel)
         model = try Model.loadVerified(computeUnits: computeUnits)
