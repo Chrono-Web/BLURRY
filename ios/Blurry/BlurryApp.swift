@@ -53,14 +53,14 @@ struct RootView: View {
             if store.currentID == nil {
                 HomeView()
             } else {
-                GuideView()
+                ReviewView()
             }
         }
         .overlay { if phase != .active { PrivacyCover() } }
         .sheet(isPresented: $store.showWelcome) {
             WelcomeView().environment(store).interactiveDismissDisabled()
         }
-        .tint(accent)
+        .tint(.white)   // actions are white: green means "covered"
         .preferredColorScheme(.dark)
     }
 }

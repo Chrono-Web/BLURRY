@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 
 /// Corrections made by hand, kept apart from the analysis so that they
-/// survive a change of sensitivity: every level's plan comes from the same
+/// survive a change of the search level: every level's plan comes from the same
 /// detections, so a found box or a track is recognised by its coordinates at
 /// any level. As macos/Sources/Blurry/Edits.swift.
 struct Edits: Equatable {
@@ -11,8 +11,10 @@ struct Edits: Equatable {
     var added: [Box] = []             // photo: boxes drawn by hand
     var disabled: Set<String> = []    // video: detections of switched-off tracks
     var manual: [ManualRange] = []    // video: still boxes over a span of frames
+    var confirmed: Set<String> = []   // uncertain boxes (or tracks' detections) the user said are faces
 
-    var isEmpty: Bool { removed.isEmpty && added.isEmpty && disabled.isEmpty && manual.isEmpty }
+    /// Boxes put there by hand.
+    var byHand: Int { added.count + manual.count }
 
     static func key(_ b: Box) -> String { "\(b.x),\(b.y),\(b.w),\(b.h)" }
 
@@ -27,6 +29,11 @@ struct Edits: Equatable {
             plan.tracks[i].enabled = !off
         }
         plan.manual += manual
+        // Nothing left to check on a track that is off or that was confirmed.
+        let settled = Set(plan.tracks.filter { track in
+            !track.enabled || track.detections.contains { confirmed.contains(Edits.detectionKey($0.key, $0.value)) }
+        }.map(\.id))
+        plan.flags = plan.flags.filter { flag in flag.track.map { !settled.contains($0) } ?? true }
         return plan
     }
 
@@ -50,7 +57,7 @@ struct Edits: Equatable {
         plan.flags = plan.flags.compactMap { flag in
             if flag.kind == .noFaces { return all.isEmpty ? flag : nil }
             guard let i = flag.box else { return flag }
-            guard let j = moved[i] else { return nil }
+            guard let j = moved[i], !confirmed.contains(Edits.key(all[j])) else { return nil }
             var f = flag
             f.box = j
             return f
@@ -71,7 +78,6 @@ struct EditBox: Identifiable, Equatable {
     let id: String
     let owner: Owner
     var rect: CGRect
-    var enabled = true
     let uncertain: Bool
     var start: Int? = nil
     var end: Int? = nil

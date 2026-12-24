@@ -1,7 +1,6 @@
 import AVFoundation
 import BlurryKit
 import CoreGraphics
-import Darwin
 import Foundation
 
 /// The settings a preview and an export use.
@@ -63,7 +62,12 @@ actor Engine {
 
     func analyze(_ source: Source) throws -> Analysis {
         let entry = try load(source)
-        let boxes = try detectors().detect(entry.image.rgb)
+        let detector = try detectors()
+        var boxes = try detector.detect(entry.image.rgb)
+        // Faces on their side or upside down, which the detector misses.
+        let (copy, scale) = try Pictures.downscale(entry.image.rgb, maxSide: Rotated.maxSide)
+        boxes += try Rotated.faces(in: copy, scale: scale, width: entry.image.rgb.width,
+                                   height: entry.image.rgb.height, besides: boxes) { try detector.detect($0) }
         let base = ImagePlan(width: entry.image.rgb.width, height: entry.image.rgb.height, boxes: boxes)
         var plans: [String: ImagePlan] = [:]
         for level in Levels.shared.levels {
@@ -73,15 +77,11 @@ actor Engine {
                         thumb: try Pictures.cgImage(entry.small))
     }
 
-    /// The picture for the current step: faces outlined while choosing the
-    /// sensitivity, the original for the editor, otherwise covered exactly as
-    /// the export will be (worker.covered).
-    func preview(_ source: Source, plan: ImagePlan, settings: Settings, outline: Bool, plain: Bool) throws -> CGImage {
+    /// The picture covered exactly as the export will be (worker.covered).
+    func preview(_ source: Source, plan: ImagePlan, settings: Settings) throws -> CGImage {
         let entry = try load(source)
         var small = entry.small
-        if plain { return try Pictures.cgImage(small) }
         let scaled = Self.scaled(plan.boxes, entry.scale)
-        if outline { return try Pictures.outlined(small, scaled) }
         var alpha: [UInt8]? = nil
         let blocks = try Levels.shared.get(settings.level).blocks
         Redact.apply(&small, alpha: &alpha, boxes: scaled, mode: settings.mode, padding: settings.padding,
@@ -132,9 +132,8 @@ actor Engine {
                              thumb: try best.small.map(Pictures.cgImage))
     }
 
-    /// One frame of a video, outlined, plain or covered (worker.preview).
-    func previewVideo(_ url: URL, plan: VideoPlan, index: Int, pts: [CMTime], settings: Settings,
-                      outline: Bool, plain: Bool) async throws -> CGImage {
+    /// One frame of a video, covered as the export will be (worker.preview).
+    func previewVideo(_ url: URL, plan: VideoPlan, index: Int, pts: [CMTime], settings: Settings) async throws -> CGImage {
         let small: RGBImage, scale: Double
         if let c = frameCache, c.url == url, c.index == index {
             (small, scale) = (c.small, c.scale)
@@ -143,8 +142,7 @@ actor Engine {
             (small, scale) = try Pictures.downscale(frame, maxSide: Self.previewMaxSide)
             frameCache = (url, index, small, scale)
         }
-        if plain { return try Pictures.cgImage(small) }
-        return try cover(small, scale, plan.coverage()[index] ?? [], settings, outline: outline)
+        return try coverSync(small, scale, plan.coverage()[index] ?? [], settings)
     }
 
     /// The covered video from `start`, frame by frame at its own pace, for the
@@ -178,13 +176,6 @@ actor Engine {
             Redact.apply(&rgb, alpha: &alpha, boxes: coverage[i] ?? [], mode: settings.mode,
                          padding: settings.padding, blocks: blocks)
         }
-    }
-
-    private func cover(_ small: RGBImage, _ scale: Double, _ boxes: [Box], _ settings: Settings,
-                       outline: Bool) throws -> CGImage {
-        let scaled = Self.scaled(boxes, scale)
-        if outline { return try Pictures.outlined(small, scaled) }
-        return try coverSync(small, scale, boxes, settings)
     }
 
     private nonisolated func coverSync(_ small: RGBImage, _ scale: Double, _ boxes: [Box],
@@ -283,34 +274,5 @@ enum Pictures {
             out[i * 3] = rgba[i * 4]; out[i * 3 + 1] = rgba[i * 4 + 1]; out[i * 3 + 2] = rgba[i * 4 + 2]
         }
         return (RGBImage(width: w, height: h, pixels: out), scale)
-    }
-
-    /// The detected faces outlined in green, 2 px, on the original.
-    static func outlined(_ rgb: RGBImage, _ boxes: [Box]) throws -> CGImage {
-        let w = rgb.width, h = rgb.height
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure() }
-        ctx.draw(try cgImage(rgb), in: CGRect(x: 0, y: 0, width: w, height: h))
-        ctx.translateBy(x: 0, y: CGFloat(h))
-        ctx.scaleBy(x: 1, y: -1)   // image coordinates: y grows downwards
-        ctx.setStrokeColor(red: 0x49 / 255, green: 0xDC / 255, blue: 0x18 / 255, alpha: 1)
-        ctx.setLineWidth(2)
-        for b in boxes { ctx.stroke(CGRect(x: b.x, y: b.y, width: b.w, height: b.h)) }
-        guard let image = ctx.makeImage() else { throw Failure() }
-        return image
-    }
-
-    /// The process's highest physical footprint so far: what iOS watches before
-    /// closing an app for using too much memory (PIANO_BLURRY 5b).
-    static func peakMemory() -> UInt64 {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-        let kr = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return kr == KERN_SUCCESS ? UInt64(max(0, info.ledger_phys_footprint_peak)) : 0
     }
 }

@@ -70,6 +70,10 @@ Apple ID, gratis.
 2. Aprila con AltStore o SideStore. Con un Apple ID gratuito l'app va rinnovata ogni 7 giorni:
    AltStore lo fa da solo finché AltServer è acceso sul tuo computer.
 
+Scegli foto e video e Blurry li mostra già coperti: tocca un volto che manca per coprirlo, tocca un
+riquadro per spostarlo, ridimensionarlo o scoprirlo, poi esporta. Nelle foto l'app iOS cerca anche
+i volti inclinati o capovolti.
+
 L'app iOS copre foto e video (MP4, MOV, M4V) con un motore suo, scritto in Swift e confrontato a
 ogni modifica con quello desktop. Che cosa cambia su un telefono è nel
 [modello delle minacce](THREAT_MODEL.it.md#iphone-e-ipad).
