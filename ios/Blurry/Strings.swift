@@ -10,8 +10,8 @@ enum L {
 
     // First screen, and adding files
     static var homeTitle: String { t("Copri i volti prima di condividere", "Cover faces before you share") }
-    static var choosePhotos: String { t("Scegli dalle Foto", "Choose from Photos") }
-    static var chooseFiles: String { t("Scegli dai File", "Choose from Files") }
+    static var choosePhotos: String { t("Scegli foto e video", "Choose Photos and Videos") }
+    static var chooseFiles: String { t("Prendi dai File", "Take from Files") }
     static var addFiles: String { t("Aggiungi foto o video", "Add photos or videos") }
     static var offline: String { t("Tutto resta sul telefono, senza rete", "Everything stays on this device, offline") }
     static var madeBy: String { t("Fatta da Chrono: chi siamo e perché", "Made by Chrono: who we are and why") }
@@ -190,12 +190,12 @@ enum L {
     }
     static var before: String { t("Prima", "Before") }
     static var after: String { t("Dopo", "After") }
-    static var welcomeCheckTitle: String { t("Guarda sempre il risultato", "Always look at the result") }
+    static var welcomeCheckTitle: String { t("Può sfuggirgli un volto", "It can miss a face") }
     static var welcomeCheck: String {
-        t("Blurry può non vedere un volto. Se ne manca uno, toccalo e si copre.",
-          "Blurry can miss a face. If one is missing, tap it and it gets covered.")
+        t("Guarda sempre il risultato: per coprirne un altro basta toccarlo.",
+          "Always look at the result: to cover another one, just tap it.")
     }
-    static var welcomePrivacyTitle: String { t("Niente lascia il telefono", "Nothing leaves this device") }
+    static var welcomePrivacyTitle: String { t("Niente esce dal telefono", "Nothing leaves this device") }
     static var welcomePrivacy: String {
         t("Nessuna rete, nessun account. Posizione, data e audio si tolgono da soli.",
           "No network, no account. Position, date and sound are removed for you.")
