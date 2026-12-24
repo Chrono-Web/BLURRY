@@ -69,7 +69,8 @@ struct ReviewView: View {
             .onChange(of: store.pendingExport?.id) { _, id in
                 if id == nil { outgoing = false } else if panel == nil || width != .compact { outgoing = true }
             }
-            .confirmationDialog(L.leaveTitle, isPresented: $leaving, titleVisibility: .visible) {
+            // An alert: on iOS 26 a confirmation dialog hides "Cancel".
+            .alert(L.leaveTitle, isPresented: $leaving) {
                 Button(L.leave, role: .destructive) { store.close() }
                 Button(L.cancel, role: .cancel) {}
             } message: {
@@ -315,7 +316,7 @@ private struct BoxActions: View {
                     Button { store.setRange(j, start: true) } label: { Wide(L.startHere) }
                     Button { store.setRange(j, start: false) } label: { Wide(L.endHere) }
                 }
-                Button { store.selection = nil } label: { Wide(L.doneEditing) }
+                Button { store.selection = nil } label: { Wide(L.doneEditing) }.primaryAction()
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
