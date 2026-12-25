@@ -1,165 +1,177 @@
-import Foundation
+import UIKit
 
 /// Interface strings in Italian and English, following the system language.
 /// No localisation framework: a plain table, as in the Mac app
-/// (macos/Sources/Blurry/Strings.swift). Keep the two aligned: a text shared
-/// by both apps changes in both.
+/// (macos/Sources/Blurry/Strings.swift).
 enum L {
     static let italian = Locale.preferredLanguages.first?.hasPrefix("it") ?? false
 
+    /// "telefono" would be wrong on iPad.
+    @MainActor private static var onPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     private static func t(_ it: String, _ en: String) -> String { italian ? it : en }
 
-    // Home
-    static var homeTitle: String { t("Scegli foto e video da coprire", "Choose the photos and videos to cover") }
-    static var choosePhotos: String { t("Scegli dalle Foto", "Choose from Photos") }
-    static var chooseFiles: String { t("Scegli dai File", "Choose from Files") }
-    static var homeHint: String {
-        t("Blurry riceve solo i file che scegli: non vede il resto della libreria.",
-          "Blurry only gets the files you choose: it cannot see the rest of your library.")
-    }
+    // First screen, and adding files
+    static var homeTitle: String { t("Copri i volti prima\ndi condividere", "Cover faces\nbefore you share") }
+    static var choosePhotos: String { t("Scegli foto e video", "Choose Photos and Videos") }
+    static var chooseFiles: String { t("Prendi dai File", "Take from Files") }
+    static var addFiles: String { t("Aggiungi foto o video", "Add photos or videos") }
+    @MainActor static var offline: String { t("Tutto resta \(onPad ? "sull'iPad" : "sul telefono"), senza rete", "Everything stays on this device, offline") }
+    static var madeBy: String { t("Fatta da Chrono: chi siamo e perché", "Made by Chrono: who we are and why") }
     static func skipped(_ n: Int) -> String {
-        italian ? "\(n) file ignorati: formato non supportato." : "\(n) files skipped: unsupported format."
+        italian ? (n == 1 ? "1 file ignorato: formato non supportato." : "\(n) file ignorati: formato non supportato.")
+                : (n == 1 ? "1 file skipped: unsupported format." : "\(n) files skipped: unsupported format.")
     }
     static var unreadable: String { t("Un file non si è potuto leggere.", "A file could not be read.") }
     static func photoName(_ n: Int) -> String { italian ? "Foto \(n)" : "Photo \(n)" }
     static func videoName(_ n: Int) -> String { "Video \(n)" }
-    static var copying: String { t("Preparo i video…", "Preparing the videos…") }
+    static var copying: String { t("Apro i file…", "Opening the files…") }
 
-    // Guide: steps
-    static func stepTitle(_ step: Step) -> String {
-        switch step {
-        case .sensitivity: t("Sensibilità", "Sensitivity")
-        case .cover: t("Copertura", "Cover")
-        case .margin: t("Margine", "Margin")
-        case .audio: t("Audio", "Sound")
-        case .result: t("Risultato", "Result")
-        }
+    // The picture
+    static var analyzing: String { t("Cerco i volti…", "Looking for faces…") }
+    static func analyzing(_ pct: Int) -> String { t("Cerco i volti… \(pct)%", "Looking for faces… \(pct)%") }
+    static func position(_ i: Int, _ n: Int) -> String { italian ? "\(i) di \(n)" : "\(i) of \(n)" }
+    static func pictureLabel(_ n: Int) -> String { t("Immagine", "Picture") + ", " + covered(n) }
+    static var coveredBox: String { t("Riquadro coperto", "Covered area") }
+    static var uncertainBox: String { t("Riquadro coperto, da controllare", "Covered area, to check") }
+    static var addBoxHere: String { t("Copri il centro dell'immagine", "Cover the centre of the picture") }
+    static var uncover: String { t("Scopri", "Uncover") }
+    static var widen: String { t("Allarga", "Widen") }
+
+    // How the file stands
+    static var waiting: String { t("In attesa", "Waiting") }
+    static var seeAFace: String { t("Vedi un volto scoperto? Toccalo", "See an uncovered face? Tap it") }
+    static func covered(_ n: Int) -> String {
+        italian ? (n == 1 ? "1 riquadro coperto" : "\(n) riquadri coperti") : (n == 1 ? "1 area covered" : "\(n) areas covered")
     }
-    static func stepQuestion(_ step: Step) -> String {
-        switch step {
-        case .sensitivity: t("Quanto deve cercare i volti?", "How hard should it look for faces?")
-        case .cover: t("Come coprirli?", "How should they be covered?")
-        case .margin: t("Quanto spazio attorno al volto?", "How much room around each face?")
-        case .audio: t("E l'audio del video?", "What about the video's sound?")
-        case .result: t("Ecco il risultato.", "Here is the result.")
-        }
+    static func byHand(_ n: Int) -> String {
+        italian ? (n == 1 ? "1 messo da te" : "\(n) messi da te") : "\(n) added by you"
     }
-    static var back: String { t("Indietro", "Back") }
-    static var next: String { t("Continua", "Continue") }
-    static var skip: String { t("Salta", "Skip") }
-    static var sameSettings: String {
-        t("Stesse impostazioni del file precedente.", "Same settings as the previous file.")
+    static func toCheck(_ n: Int) -> String { italian ? "\(n) da controllare" : "\(n) to check" }
+    static var noFaceFound: String { t("Nessun volto trovato", "No face found") }
+    static var noFaceHint: String {
+        t("Se ne vedi uno, toccalo: resterebbe scoperto.", "If you see one, tap it: it would stay uncovered.")
     }
-    static var change: String { t("Cambia", "Change") }
-    static var tryAggressive: String { t("Prova Aggressivo", "Try Aggressive") }
+    static var failed: String { t("Non è riuscito", "It did not work") }
     static var retry: String { t("Riprova", "Try Again") }
-    static func stepCount(_ i: Int, _ n: Int) -> String { italian ? "Passo \(i) di \(n)" : "Step \(i) of \(n)" }
-    static func fileCount(_ i: Int, _ n: Int) -> String { italian ? "File \(i) di \(n)" : "File \(i) of \(n)" }
+    static var check: String { t("Controlla", "Check") }
+    static var removeAudio: String { t("Togli audio", "Remove sound") }
+    static func fileLabel(_ n: Int, state: String) -> String { "File \(n), \(state)" }
+    static var removeFile: String { t("Togli dalla lista", "Remove from the List") }
+    static func state(_ item: Item) -> String {
+        switch item.status {
+        case .waiting: waiting
+        case .analyzing: t("Analisi", "Analysing")
+        case .ready: t("Pronto", "Ready")
+        case .review: t("Da controllare", "To check")
+        case .noFaces: t("Nessun volto", "No face")
+        case .exporting: t("Esportazione", "Exporting")
+        case .exported: t("Esportato", "Exported")
+        case .error: t("Errore", "Error")
+        }
+    }
 
+    // Tools
+    static var look: String { t("Aspetto", "Look") }
+    static var original: String { t("Originale", "Original") }
+    static var originalHint: String { t("Tieni premuto per vederlo", "Hold to see it") }
+    static var undo: String { t("Annulla", "Undo") }
+    static var close: String { t("Chiudi", "Close") }
+    static var cancel: String { t("Annulla", "Cancel") }
+    static var leaveTitle: String { t("Uscire senza esportare?", "Leave without exporting?") }
+    static var leaveText: String {
+        t("Blurry non tiene niente: i riquadri andranno persi. Gli originali restano dove sono.",
+          "Blurry keeps nothing: the covered areas will be lost. The originals stay where they are.")
+    }
+    static var leave: String { t("Esci", "Leave") }
+
+    // The picked box
+    static var boxHint: String {
+        t("Trascinalo per spostarlo, o dagli angoli per cambiarne la misura.",
+          "Drag it to move it, or drag its corners to resize it.")
+    }
+    static var trackHint: String {
+        t("Segue questo volto per tutto il video.", "It follows this face through the whole video.")
+    }
+    static var startHere: String { t("Inizia qui", "Start Here") }
+    static var endHere: String { t("Finisci qui", "End Here") }
+    static func span(_ a: String, _ b: String) -> String { italian ? "Copre da \(a) a \(b)" : "Covers \(a) to \(b)" }
+    static var doneEditing: String { t("Fatto", "Done") }
+
+    // Video
+    static var play: String { t("Riproduci l'anteprima", "Play the preview") }
+    static var pause: String { t("Ferma", "Stop") }
+    static var position: String { t("Punto del video", "Position in the video") }
+
+    // Checking the uncertain ones
+    static var toCheckTitle: String { t("Da controllare", "To check") }
+    static var isItAFace: String { t("È un volto?", "Is it a face?") }
+    static var isItAFaceHint: String {
+        t("Nel dubbio Blurry lo tiene coperto. Qui lo vedi scoperto per decidere.",
+          "When in doubt, Blurry keeps it covered. Here it is uncovered so that you can decide.")
+    }
+    static var notAFace: String { t("No, scoprilo", "No, uncover it") }
+    static var aFace: String { t("Sì, coprilo", "Yes, cover it") }
+    static var keepAll: String { t("Tieni coperti tutti", "Keep All Covered") }
+    static var backToPicture: String { t("Torna all'immagine", "Back to the picture") }
+
+    // Look
+    static var cover: String { t("Copertura", "Cover") }
+    static var modeSolid: String { t("Nero", "Black") }
+    static var modeSolidHint: String {
+        t("Il nero è il più sicuro: sotto non resta niente.", "Black is the safest: nothing is left underneath.")
+    }
+    static var modePixel: String { t("Pixel", "Pixels") }
+    static var modePixelHint: String {
+        t("Con i pixel una persona si può ancora riconoscere.", "With pixels a person may still be recognised.")
+    }
+    static var margin: String { t("Margine attorno al volto", "Margin around the face") }
+    static var search: String { t("Ricerca dei volti", "Search for faces") }
     static func levelLabel(_ key: String) -> String {
         switch key {
-        case "base": t("Leggero", "Light")
+        case "base": t("Leggera", "Light")
         case "medium": t("Standard", "Standard")
-        default: t("Aggressivo", "Aggressive")
+        default: t("Massima", "Maximum")
         }
     }
     static func levelDescription(_ key: String) -> String {
         switch key {
-        case "base": t("Solo volti evidenti e frontali", "Only clear, frontal faces")
-        case "medium": t("Bilanciato per la maggior parte dei casi", "Balanced for most cases")
-        default: t("Anche volti piccoli o parzialmente nascosti", "Also small or partly hidden faces")
+        case "base": t("Solo i volti evidenti, visti di fronte.", "Only clear faces, seen from the front.")
+        case "medium": t("Una via di mezzo: può perdere i volti piccoli.", "A middle way: it can miss small faces.")
+        default: t("Cerca anche i volti piccoli o mezzi nascosti. Consigliata.", "Also looks for small or partly hidden faces. Recommended.")
         }
     }
-    static var modeSolid: String { t("Nero", "Black") }
-    static var modeSolidHint: String { t("Un rettangolo pieno. Il più sicuro.", "A solid box. The safest.") }
-    static var modePixel: String { t("Pixel", "Pixels") }
-    static var modePixelHint: String { t("Blocchi grossi, meno invasivo.", "Large blocks, less stark.") }
-    static var noAudio: String {
-        t("Questo video non ha audio: non c'è niente da togliere.", "This video has no sound: nothing to remove.")
-    }
-    static var audioRemove: String { t("Togli l'audio", "Remove the sound") }
-    static var audioRemoveHint: String { t("Consigliato.", "Recommended.") }
-    static var audioKeep: String { t("Mantieni l'audio", "Keep the sound") }
-    static var audioKeepHint: String { t("Le voci possono identificare.", "Voices can identify people.") }
-    static var marginHint: String {
-        t("Allarga la copertura oltre il volto trovato: capelli, orecchie, profilo.",
-          "Widens the cover beyond the detected face: hair, ears, profile.")
-    }
 
-    // Guide: picture
-    static var analyzing: String { t("Cerco i volti…", "Looking for faces…") }
-    static func analyzing(_ pct: Int) -> String { t("Cerco i volti… \(pct)%", "Looking for faces… \(pct)%") }
-    static var play: String { t("Riproduci l'anteprima", "Play the preview") }
-    static var pause: String { t("Ferma", "Stop") }
-    static var waiting: String { t("In attesa", "Waiting") }
-    static func facesFound(_ n: Int) -> String {
-        italian ? (n == 1 ? "1 volto trovato" : "\(n) volti trovati") : (n == 1 ? "1 face found" : "\(n) faces found")
+    // Export
+    static var export: String { t("Esporta", "Export") }
+    static var thisPhoto: String { t("Questa foto", "This Photo") }
+    static var thisVideo: String { t("Questo video", "This Video") }
+    static func allFiles(_ n: Int) -> String { italian ? "Tutti e \(n)" : "All \(n)" }
+    static var metadataRemoved: String {
+        t("Posizione, data e modello del telefono tolti", "Position, date and phone model removed")
     }
-    static var noFaceFound: String { t("Nessun volto trovato", "No face found") }
-    static var toReview: String { t("Alcuni volti sono incerti: controlla bene.", "Some faces are uncertain: check carefully.") }
-
-    // Correcting boxes by hand
-    static var correct: String { t("Correggi i riquadri", "Correct the boxes") }
-    static var checkBoxes: String { t("Controlla i riquadri", "Check the boxes") }
-    static var editHint: String {
-        t("Trascina col dito sull'immagine per coprire un'altra zona. Tocca un riquadro per spostarlo, ridimensionarlo dagli angoli o toglierlo.",
-          "Drag on the picture to cover another area. Tap a box to move it, resize it from its corners or remove it.")
+    static var originalStays: String { t("L'originale resta com'era", "The original stays as it was") }
+    static var audioGone: String { t("Audio tolto", "Sound removed") }
+    static var audioStays: String { t("L'audio resta: una voce si può riconoscere", "The sound stays: a voice can be recognised") }
+    static var lookAgain: String {
+        t("Blurry può non vedere un volto. Guarda bene l'immagine prima di condividere.",
+          "Blurry can miss a face. Look at the picture carefully before you share.")
     }
-    static var editHintVideo: String {
-        t("I riquadri trovati seguono il volto: se uno non è un volto, spegni la sua traccia. Quelli disegnati restano fermi nell'intervallo che scegli.",
-          "Found boxes follow the face: if one is not a face, switch its track off. Drawn boxes stay still over the span you choose.")
+    static var lookAgainAll: String {
+        t("Blurry può non vedere un volto. Guardali uno per uno prima di condividere.",
+          "Blurry can miss a face. Look at each one before you share.")
     }
-    static var removeBox: String { t("Togli il riquadro", "Remove Box") }
-    static var selectHint: String {
-        t("Tocca un riquadro per modificarlo.", "Tap a box to change it.")
+    static func checkDoubts(_ n: Int) -> String {
+        italian ? (n == 1 ? "Controlla il dubbio" : "Controlla i \(n) dubbi") : (n == 1 ? "Check the Doubt" : "Check the \(n) Doubts")
     }
-    static var selectHintVideo: String {
-        t("Tocca un riquadro per spegnerne la traccia o cambiarne l'intervallo.",
-          "Tap a box to switch its track off or change its span.")
-    }
-    static var trackOff: String { t("Spegni la traccia", "Switch Track Off") }
-    static var trackOn: String { t("Riaccendi la traccia", "Switch Track On") }
-    static var startHere: String { t("Inizia qui", "Start Here") }
-    static var endHere: String { t("Finisci qui", "End Here") }
-    static func span(_ a: String, _ b: String) -> String { italian ? "Copre da \(a) a \(b)" : "Covers \(a) to \(b)" }
-    static var legendOff: String { t("spento", "off") }
-    static var legendFound: String { t("trovato", "found") }
-    static var legendUncertain: String { t("incerto", "uncertain") }
-    static var legendDrawn: String { t("a mano", "by hand") }
-    static var doneEditing: String { t("Fatto", "Done") }
-
-    // Guide: result and export
-    static func summary(level: String, mode: String, padding: Int, audio: Bool?) -> String {
-        var parts = [levelLabel(level), mode == "pixel" ? modePixel : modeSolid,
-                     italian ? "margine \(padding)%" : "margin \(padding)%"]
-        if let audio { parts.append(audio ? t("con audio", "with sound") : t("senza audio", "no sound")) }
-        return parts.joined(separator: "  ·  ")
-    }
-    static var alwaysRemoved: String {
-        t("Tolti sempre: posizione GPS, dispositivo, date e gli altri metadati.",
-          "Always removed: GPS position, device, dates and the other metadata.")
-    }
-    static var export: String { t("Esporta…", "Export…") }
+    static var exportAnyway: String { t("Esporta lo stesso", "Export Anyway") }
     static var saveToFiles: String { t("Salva in File", "Save to Files") }
-    static var share: String { t("Condividi…", "Share…") }
-    static var exportQuestion: String { t("Dove va il file pulito?", "Where should the clean file go?") }
-    static var exportNote: String {
-        t("«Salva immagine» non c'è: salvare in Foto manderebbe il file anche in iCloud.",
-          "“Save Image” is not offered: saving to Photos would send the file to iCloud too.")
-    }
+    static var share: String { t("Condividi", "Share") }
     static var preparing: String { t("Preparo il file…", "Preparing the file…") }
     static func exporting(_ pct: Int) -> String { t("Esportazione \(pct)%", "Exporting \(pct)%") }
-    static var cancel: String { t("Annulla", "Cancel") }
     static var saved: String { t("Salvato", "Saved") }
     static var shared: String { t("Condiviso", "Shared") }
-    static var nextFile: String { t("Prossimo file", "Next file") }
-    static var done: String { t("Fine", "Done") }
-    static var noFacesTitle: String { t("Nessun volto trovato", "No face found") }
-    static var noFacesText: String {
-        t("Se nel file ci sono volti, resteranno scoperti. Prova una sensibilità più alta.",
-          "If there are faces in the file, they will stay uncovered. Try a higher sensitivity.")
-    }
-    static var exportAnyway: String { t("Esporta comunque", "Export anyway") }
+
     // In the background (iOS 26): on the Lock Screen and in the Dynamic Island.
     // Never a file name there.
     static var bgTitle: String { "Blurry" }
@@ -169,101 +181,80 @@ enum L {
     }
     static var bgExporting: String { t("Preparo il file pulito", "Preparing the clean file") }
     static var interrupted: String {
-        t("Blurry è andato in secondo piano e iOS ha fermato il lavoro: riparte da capo. Tienilo aperto finché finisce.",
-          "Blurry went to the background and iOS stopped the work: it starts again. Keep it open until it is done.")
+        t("Il lavoro si è fermato perché Blurry non era aperto. Tienilo aperto finché finisce.",
+          "The work stopped because Blurry was not open. Keep it open until it is done.")
     }
 
-    // Queue
-    static var queue: String { t("Coda", "Queue") }
-    static var queueEmpty: String { t("Nessun file.", "No files.") }
-    static var remove: String { t("Togli dalla coda", "Remove") }
-    static var clearQueue: String { t("Svuota la coda", "Clear the Queue") }
-    static var stWaiting: String { t("In attesa", "Waiting") }
-    static var stAnalyzing: String { t("Analisi", "Analysing") }
-    static var stReady: String { t("Pronto", "Ready") }
-    static var stReview: String { t("Da rivedere", "Review") }
-    static var stNoFaces: String { t("Nessun volto", "No face") }
-    static var stExporting: String { t("Esportazione", "Exporting") }
-    static var stExported: String { t("Esportato", "Exported") }
-    static var stError: String { t("Errore", "Error") }
-    static func faces(_ n: Int) -> String {
-        italian ? (n == 1 ? "1 volto" : "\(n) volti") : (n == 1 ? "1 face" : "\(n) faces")
+    // Before the first file
+    static var welcomeTitle: String { t("Blurry copre, tu controlli", "Blurry covers, you check") }
+    static var welcomePicture: String {
+        t("Una foto di gruppo: a sinistra i volti si vedono, a destra sono coperti di nero.",
+          "A group photo: on the left the faces show, on the right they are covered in black.")
     }
-
-    // First-run guide
-    static var welcomeLine: String {
-        t("Tutto resta su questo dispositivo: niente rete, niente caricamenti.",
-          "Everything stays on this device: no network, no uploads.")
+    static var before: String { t("Prima", "Before") }
+    static var after: String { t("Dopo", "After") }
+    static var welcomeCheckTitle: String { t("Può sfuggirgli un volto", "It can miss a face") }
+    static var welcomeCheck: String {
+        t("Guarda sempre il risultato: per coprirne un altro basta toccarlo.",
+          "Always look at the result: to cover another one, just tap it.")
     }
-    static var tipSteps: String {
-        t("Una scelta alla volta. L'immagine mostra subito il risultato: puoi tornare a ogni passo toccandolo qui.",
-          "One choice at a time. The picture shows the result right away: tap a step here to go back to it.")
-    }
-    static var tipCorrect: String {
-        t("Se manca un volto, aggiungilo qui. Se un riquadro non è un volto, toglilo.",
-          "If a face is missing, add it here. If a box is not a face, remove it.")
-    }
-    static var tipQueue: String {
-        t("Ecco il tuo file: l'originale non viene mai toccato. Tutti i file di questa sessione sono nella Coda.",
-          "Here is your file: the original is never touched. Every file of this session is in the Queue.")
-    }
-    static var tipNext: String { t("Avanti", "Next") }
-    static var tipSkip: String { t("Salta la guida", "Skip the guide") }
-    static var restartGuide: String { t("Rivedi la guida", "Show the Guide Again") }
-
-    // Introduction and settings
-    static var welcomeTitle: String { t("Prima di cominciare", "Before you start") }
-    static var welcomeSubtitle: String { t("Copri. Controlla. Condividi.", "Cover. Check. Share.") }
+    @MainActor static var welcomePrivacyTitle: String { t("Niente esce \(onPad ? "dall'iPad" : "dal telefono")", "Nothing leaves this device") }
     static var welcomePrivacy: String {
-        t("Blurry lavora solo sul tuo dispositivo. Copre i volti e rimuove i metadati, senza caricare nulla.",
-          "Blurry works only on your device. It covers faces and removes metadata, without uploading anything.")
+        t("Nessuna rete, nessun account. Posizione, data e audio si tolgono da soli.",
+          "No network, no account. Position, date and sound are removed for you.")
     }
-    static var welcomeSafetyTitle: String { t("L'ultimo controllo è tuo", "The final check is yours") }
-    static var welcomeSafety: String {
-        t("Il rilevatore può mancare dei volti. Guarda sempre il risultato e aggiungi a mano i riquadri che mancano prima di condividere.",
-          "The detector can miss faces. Always check the result and add any missing boxes by hand before sharing.")
-    }
+    static var welcomeLimitsTitle: String { t("Il volto non è tutto", "A face is not everything") }
     static var welcomeLimits: String {
-        t("Corpi, tatuaggi, voci e luoghi possono ancora identificare una persona. L'audio viene tolto, salvo una tua scelta esplicita.",
-          "Bodies, tattoos, voices and places can still identify a person. Sound is removed unless you explicitly choose to keep it.")
+        t("Vestiti, tatuaggi, voci e luoghi possono ancora far riconoscere una persona.",
+          "Clothes, tattoos, voices and places can still give a person away.")
     }
-    static var welcomeWorkflowTitle: String { t("Un file, pochi passi", "One file, a few steps") }
-    static var welcomeChoose: String { t("Scegli una foto o un video", "Choose a photo or a video") }
-    static var welcomeReview: String { t("Scegli la copertura e correggi i riquadri", "Choose the cover and correct the boxes") }
-    static var welcomeExport: String { t("Controlla il risultato ed esporta", "Check the result and export") }
-    static var welcomeOriginal: String {
-        t("Blurry crea un file nuovo. L'originale resta nella libreria, e in iCloud se lo usi.",
-          "Blurry creates a new file. The original stays in your library, and in iCloud if you use it.")
-    }
-    static var start: String { t("Apri Blurry", "Start using Blurry") }
+    static var understood: String { t("Ho capito", "Got It") }
+
+    // Settings
     static var settingsTitle: String { t("Impostazioni", "Settings") }
-    static var processing: String { t("Elaborazione", "Processing") }
-    static var sensitivity: String { t("Sensibilità", "Sensitivity") }
-    static var cover: String { t("Copertura", "Cover") }
-    static var margin: String { t("Margine", "Margin") }
+    static var defaults: String { t("Come coprire", "How to Cover") }
     static var settingsEffect: String {
-        t("Le scelte vengono ricordate e si applicano anche al file aperto. Puoi cambiarle durante la revisione.",
-          "These choices are remembered and also apply to the open file. You can change them during review.")
+        t("Blurry ricorda queste scelte. Puoi cambiarle anche da «Aspetto», guardando la foto.",
+          "Blurry remembers these choices. You can also change them from “Look”, while seeing the picture.")
     }
-    static var restoreDefaults: String { t("Ripristina valori consigliati", "Restore recommended values") }
+    static var restoreDefaults: String { t("Ripristina valori consigliati", "Restore Recommended Values") }
     static var privacyTitle: String { t("Privacy", "Privacy") }
     static var settingsPrivacy: String {
-        t("Nessuna rete, account o telemetria. Blurry ricorda solo le impostazioni e se hai visto la guida: mai file o foto recenti.",
-          "No network, accounts or telemetry. Blurry remembers only preferences and whether you have seen the guide: never recent files or photos.")
+        t("Nessun account e nessuna statistica. Blurry ricorda solo queste impostazioni e se hai visto l'introduzione: mai i tuoi file.",
+          "No account and no statistics. Blurry remembers only these settings and whether you have seen the introduction: never your files.")
     }
-    static var guideTitle: String { t("Guida", "Guide") }
     static var aboutTitle: String { t("Informazioni", "About") }
-    static var version: String { t("Versione", "Version") }
+    static var restartGuide: String { t("Rivedi l'introduzione", "Show the Introduction Again") }
     static var updates: String { t("Aggiornamenti", "Updates") }
     static var updatesDescription: String {
-        t("Apre le Release in Safari. Blurry non cerca aggiornamenti in automatico.",
-          "Opens Releases in Safari. Blurry does not check for updates automatically.")
+        t("Si apre in Safari: Blurry non cerca aggiornamenti da solo.",
+          "It opens in Safari: Blurry does not look for updates by itself.")
     }
-    static var memoryTitle: String { t("Memoria", "Memory") }
-    static var memoryPeak: String { t("Picco in questa sessione", "Peak in this session") }
-    static var memoryDescription: String {
-        t("Quanta memoria ha usato Blurry al massimo da quando è aperto: serve a capire fin dove arrivano le foto grandi su questo dispositivo.",
-          "The most memory Blurry has used since it was opened: it shows how large a photo this device can handle.")
+    static var version: String { t("Versione", "Version") }
+
+    // Who made it
+    static var aboutPage: String { t("Chi ha fatto Blurry", "Who Made Blurry") }
+    static var aboutHeading: String { t("Blurry è un'app di Chrono", "Blurry is made by Chrono") }
+    static var aboutWhoTitle: String { t("Chi siamo", "Who we are") }
+    static var aboutWho: String {
+        t("Chrono è un collettivo di informazione indipendente. Non ha padroni né pubblicità: lo sostiene chi lo attraversa.",
+          "Chrono is an independent news collective from Italy. It has no owners and no advertising: the people who take part keep it going.")
     }
-    static var close: String { t("Chiudi", "Close") }
+    static var aboutWhyTitle: String { t("Perché l'abbiamo fatta", "Why we made it") }
+    static var aboutWhy: String {
+        t("Pubblichiamo anche immagini di piazze e cortei, e una foto può esporre chi c'era. Per questo copriamo i volti e togliamo i dati nascosti prima di pubblicare. Blurry nasce dallo strumento che usiamo noi: l'abbiamo resa un'app per chiunque ne abbia bisogno.",
+          "We also publish pictures of squares and demonstrations, and a photo can expose the people in it. That is why we cover faces and remove hidden data before publishing. Blurry comes from the tool we use ourselves: we made it an app for anyone who needs it.")
+    }
+    static var aboutHowTitle: String { t("Gratis e aperta", "Free and open") }
+    static var aboutHow: String {
+        t("Non costa niente, non chiede un account e non usa la rete. Il codice è pubblico: chiunque può controllare che cosa fa.",
+          "It costs nothing, asks for no account and does not use the network. The code is public: anyone can check what it does.")
+    }
+    static var visitChrono: String { t("Vai su chronocol.com", "Go to chronocol.com") }
+    static var readSource: String { t("Leggi il codice", "Read the Code") }
+    static var linksNote: String { t("I link si aprono in Safari.", "Links open in Safari.") }
+    static var photoCredit: String {
+        t("La foto dell'introduzione è della NASA (ISS038-E-054970), di pubblico dominio.",
+          "The photo in the introduction is by NASA (ISS038-E-054970), in the public domain.")
+    }
 }

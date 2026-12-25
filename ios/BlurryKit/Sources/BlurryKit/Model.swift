@@ -32,7 +32,7 @@ public enum Model {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    public static func loadVerified(computeUnits: MLComputeUnits = .all) throws -> MLModel {
+    public static func loadVerified(computeUnits: MLComputeUnits = .cpuOnly) throws -> MLModel {
         guard let url, FileManager.default.fileExists(atPath: url.path) else {
             throw ModelIntegrityError.missing
         }

@@ -99,11 +99,11 @@ struct PrivacyCover: View {
 /// The system share sheet, without "Save Image" (Photos syncs to iCloud) and
 /// other actions that would keep a copy around.
 struct ShareSheet: UIViewControllerRepresentable {
-    let url: URL
+    let urls: [URL]
     let done: (Bool) -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: urls, applicationActivities: nil)
         vc.excludedActivityTypes = [.saveToCameraRoll, .addToReadingList, .assignToContact,
                                     .print, .openInIBooks, .sharePlay]
         vc.completionWithItemsHandler = { _, completed, _, _ in done(completed) }
@@ -113,18 +113,25 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
-/// The clean file for "Save to Files", read from the app's temporary folder
-/// as the system writes it where the user chose.
-struct CleanFile: FileDocument {
-    static var readableContentTypes: [UTType] { [.jpeg, .png, .mpeg4Movie] }
-    let url: URL?
+/// "Save to Files": the system's own picker writes copies where the user chooses.
+struct SaveSheet: UIViewControllerRepresentable {
+    let urls: [URL]
+    let done: (Bool) -> Void
 
-    init(url: URL) { self.url = url }
+    func makeCoordinator() -> Coordinator { Coordinator(done) }
 
-    init(configuration: ReadConfiguration) throws { url = nil }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let vc = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
+        vc.delegate = context.coordinator
+        return vc
+    }
 
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        guard let url else { throw CocoaError(.fileNoSuchFile) }
-        return try FileWrapper(url: url, options: [])   // read as written, not all into memory
+    func updateUIViewController(_ vc: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let done: (Bool) -> Void
+        init(_ done: @escaping (Bool) -> Void) { self.done = done }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(true) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done(false) }
     }
 }

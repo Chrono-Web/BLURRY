@@ -18,8 +18,10 @@ struct Item: Identifiable {
     var status: Status = .waiting
     var progress = 0          // analysis or export, percent
     var edits = Edits()       // corrections by hand
+    var undo: [Edits] = []    // the corrections before each change, oldest first
     var faces: Int?
     var thumb: CGImage?
+    var thumbBoxes: [CGRect] = []   // what is covered in the thumbnail, in the file's pixels
     var error = ""
     var exportedAs: String?   // "Saved" / "Shared"
 
@@ -34,6 +36,7 @@ struct Item: Identifiable {
     var pts: [CMTime] = []
     var hasAudio: Bool?
     var index: Int?           // the frame on screen (at first, the one with most faces)
+    var bestFrame = 0         // the thumbnail's
 
     init(name: String, data: Data, ext: String) {
         self.name = name
@@ -53,6 +56,22 @@ struct Item: Identifiable {
     var busy: Bool { status == .analyzing || status == .exporting }
     var hasPlan: Bool { plan != nil || videoPlan != nil }
     var frameCount: Int { videoPlan?.frameCount ?? 0 }
+
+    /// The file's own size, in which the boxes are expressed.
+    var size: CGSize? {
+        if let p = plan { return CGSize(width: p.width, height: p.height) }
+        if let v = videoPlan { return CGSize(width: v.width, height: v.height) }
+        return nil
+    }
+
+    /// Covered, but the detector is not sure: how many boxes (or tracks) to look at.
+    var doubts: Int {
+        if let v = videoPlan { return Set(v.flags.compactMap(\.track)).count }
+        return Set(plan?.flags.compactMap(\.box) ?? []).count
+    }
+
+    /// Exporting it deserves a look first.
+    var needsCheck: Bool { status == .review || status == .noFaces }
     var fps: Double { videoPlan?.fps ?? 30 }
 
     /// `<name>_blurry.<ext>`, as in the Mac app.
@@ -77,19 +96,13 @@ struct Item: Identifiable {
     }
 }
 
-/// The guide's steps, one at a time. Audio only for videos.
-enum Step: Int, CaseIterable {
-    case sensitivity, cover, margin, audio, result
-}
-
-/// A clean file ready to leave the app, waiting for the sheet that takes it.
+/// Clean files ready to leave the app, waiting for the sheet that takes them.
 struct PendingExport: Identifiable {
     enum Destination { case files, share }
     let id = UUID()
-    let item: UUID
     let destination: Destination
-    let name: String
-    let file: URL   // in the app's temporary folder, removed when the sheet closes
+    let files: [(item: UUID, url: URL)]   // in the app's temporary folder, removed when the sheet closes
+    var urls: [URL] { files.map(\.url) }
 }
 
 @Observable
@@ -102,25 +115,26 @@ final class Store {
     var fatal: String?   // the model is missing or altered (R5): nothing works
 
     var currentID: UUID? { didSet { if currentID != oldValue { enterFile() } } }
-    var step: Step = .sensitivity {
+    var preview: CGImage?
+    var previewStale = false
+    var playing = false
+    var pendingExport: PendingExport?
+    var loading = false   // files on their way in from a picker
+
+    /// The boxes of the picture on screen, always live: no editing mode.
+    var boxes: [EditBox] = []
+    var selection: String?
+    /// The uncertain box being looked at, shown uncovered to decide.
+    var checking: String? { didSet { if checking != oldValue { refreshPreview() } } }
+    @ObservationIgnored private var checkingAll = false
+    /// The original, for as long as the button is held.
+    var peeking = false {
         didSet {
-            guard step != oldValue else { return }
-            if step != .result { usingPrevious = false }
+            guard peeking != oldValue else { return }
             stopPlaying()
             refreshPreview()
         }
     }
-    var preview: CGImage?
-    var previewStale = false
-    var usingPrevious = false
-    var playing = false
-    var pendingExport: PendingExport?
-
-    // Correcting boxes by hand.
-    var editing = false
-    var editBoxes: [EditBox] = []
-    var selection: String?
-    @ObservationIgnored private var editSnapshot: Edits?
 
     // Settings kept between sessions (R2 allows exactly these); audio is off at
     // every start, as on the Mac.
@@ -133,51 +147,29 @@ final class Store {
     }
     var keepAudio = false { didSet { settingsChanged() } }
 
-    // First-run guide, as on the Mac: only the "onboarded" flag is kept.
-    enum Tip { case steps, correct, queue }
+    // Introduction: only the "onboarded" flag is kept.
     var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded") } }
     var showWelcome: Bool
-    var guiding: Bool
-    var tipStage = 0
-
-    var tip: Tip? {
-        guard guiding, !showWelcome, let item = current, !editing, pendingExport == nil else { return nil }
-        if item.status == .exported { return .queue }
-        switch tipStage {
-        case 0: return .steps
-        case 1: return item.analysed ? .correct : nil
-        default: return nil
-        }
-    }
-
-    func nextTip() { tipStage += 1 }
-
-    func beginGuidedSession() {
-        onboarded = true
-        showWelcome = false
-    }
+    /// Show once, on the first picture, that a face is covered by tapping it.
+    var showTapHint: Bool
 
     func finishOnboarding() {
         showWelcome = false
-        guiding = false
         onboarded = true
-        tipStage = 0
     }
 
     func restartOnboarding() {
         onboarded = false
         showWelcome = true
-        guiding = true
-        tipStage = 0
+        showTapHint = true
         defaults.removeObject(forKey: "onboarded")
     }
 
     /// False while the app is in the background. Work goes on there only if
-    /// iOS grants it (BackgroundWork, iOS 26), with detection on the CPU.
+    /// iOS grants it (BackgroundWork, iOS 26).
     var active = true {
         didSet {
             guard active && !oldValue else { return }
-            engine.inBackground.set(false)
             pump()
         }
     }
@@ -186,10 +178,8 @@ final class Store {
     @ObservationIgnored let background = BackgroundWork()
     @ObservationIgnored private var batchDone = 0
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var skipped: Set<UUID> = []
-    @ObservationIgnored private var confirmedOnce = false
     @ObservationIgnored private var analysis: (id: UUID, task: Task<Void, Never>)?
-    @ObservationIgnored private var exporting: (id: UUID, task: Task<Void, Never>, cancel: CancelFlag)?
+    @ObservationIgnored private var exporting: (ids: Set<UUID>, now: UUID, task: Task<Void, Never>, cancel: CancelFlag)?
     @ObservationIgnored private var playTask: Task<Void, Never>?
     @ObservationIgnored private var previewInFlight = false
     @ObservationIgnored private var previewAgain = false
@@ -207,7 +197,7 @@ final class Store {
         let seen = defaults.bool(forKey: "onboarded")
         onboarded = seen
         showWelcome = !seen
-        guiding = !seen
+        showTapHint = !seen
         Task { [engine] in
             do { try await engine.prepare() } catch { await MainActor.run { self.fatal = "\(error)" } }
         }
@@ -223,23 +213,14 @@ final class Store {
         Settings(level: level, mode: CoverMode(rawValue: mode) ?? .solid, padding: padding, keepAudio: keepAudio)
     }
 
-    /// The steps, fixed from the start: audio for every video (it says so when
-    /// the video has none), never for photos.
-    var steps: [Step] {
-        current?.kind == .video ? Step.allCases : Step.allCases.filter { $0 != .audio }
-    }
-
-    private var todo: [Item] {
-        items.filter { $0.status != .exported && $0.status != .error && !skipped.contains($0.id) }
-    }
-
     var position: (index: Int, total: Int) {
-        let open = items.filter { ($0.status != .exported && !skipped.contains($0.id)) || $0.id == currentID }
-        let i = open.firstIndex { $0.id == currentID } ?? 0
-        return (i + 1, open.count)
+        ((items.firstIndex { $0.id == currentID } ?? 0) + 1, items.count)
     }
 
-    var hasNext: Bool { todo.contains { $0.id != currentID } }
+    var isExporting: Bool { items.contains { $0.status == .exporting } }
+
+    /// Files not yet saved or shared: leaving loses them.
+    var hasUnsaved: Bool { items.contains { $0.status != .exported && $0.status != .error } }
 
     // MARK: adding, opening, removing
 
@@ -290,38 +271,31 @@ final class Store {
 
     func remove(_ ids: Set<UUID>) {
         if let a = analysis, ids.contains(a.id) { a.task.cancel() }
-        if let e = exporting, ids.contains(e.id) { e.cancel.set(); e.task.cancel() }
-        if let id = currentID, ids.contains(id) { currentID = nil }
+        if let e = exporting, !e.ids.isDisjoint(with: ids) { e.cancel.set(); e.task.cancel() }
+        let left = items.filter { !ids.contains($0.id) }
         for item in items where ids.contains(item.id) {
             if let url = item.videoURL { Videos.discard(url) }
         }
-        items.removeAll { ids.contains($0.id) }
+        if let id = currentID, ids.contains(id) { currentID = left.first?.id }
+        items = left
         for id in ids { Task { await engine.forget(id) } }
     }
 
-    func clear() { remove(Set(items.filter { !$0.busy }.map(\.id))) }
-
-    func next() { currentID = todo.first { $0.id != currentID }?.id }
-
-    func skip() {
-        if let id = currentID { skipped.insert(id) }
-        next()
-    }
+    /// Back to the first screen: the session's files are let go.
+    func close() { remove(Set(items.map(\.id))) }
 
     func open(_ id: UUID) {
-        skipped.remove(id)
+        notice = nil
         currentID = id
     }
 
-    func home() { currentID = nil }
-
     private func enterFile() {
         stopPlaying()
-        endEditing(keep: true)
-        let fresh = current.map { $0.status != .exported } ?? false
-        usingPrevious = confirmedOnce && fresh
-        step = usingPrevious ? .result : .sensitivity
-        preview = current?.thumb
+        selection = nil
+        checking = nil
+        peeking = false
+        preview = nil
+        boxes = current.map { boxes(of: $0) } ?? []
         refreshPreview()
         pump()
     }
@@ -381,6 +355,7 @@ final class Store {
             items[i].pts = a.pts
             items[i].hasAudio = a.info.hasAudio
             items[i].index = a.bestFrame
+            items[i].bestFrame = a.bestFrame
             items[i].thumb = a.thumb
         }
     }
@@ -395,10 +370,7 @@ final class Store {
             try store(i)
             batchDone += 1
             rebuild(i)
-            if id == currentID {
-                preview = items[i].thumb
-                refreshPreview()
-            }
+            if id == currentID { refreshPreview() }
         } catch is CancellationError {
             items[i].status = .waiting
         } catch {
@@ -447,7 +419,10 @@ final class Store {
         } else {
             items[i].plan = items[i].edits.apply(to: items[i].plans[level])
         }
+        // Uncertain boxes included: everything is covered until someone says otherwise.
+        items[i].thumbBoxes = boxes(of: items[i], at: items[i].bestFrame).map(\.rect)
         settle(i)
+        if items[i].id == currentID { boxes = boxes(of: items[i]) }
     }
 
     private func settingsChanged() {
@@ -455,26 +430,18 @@ final class Store {
         refreshPreview()
     }
 
-    /// The status after analysis, as Store.settle on the Mac.
+    /// The status after an analysis or a correction.
     private func settle(_ i: Int) {
-        let faces: Int, flags: [Flag], expected: Bool
+        let faces: Int, expected: Bool
         if let v = items[i].videoPlan {
             faces = v.tracks.filter(\.enabled).count + v.manual.count
-            flags = v.flags
             expected = v.facesExpected
         } else {
             faces = items[i].plan?.boxes.count ?? 0
-            flags = items[i].plan?.flags ?? []
             expected = items[i].plan?.facesExpected ?? true
         }
         items[i].faces = faces
-        if expected, faces == 0 {
-            items[i].status = .noFaces
-        } else if flags.contains(where: { $0.kind != .noFaces }) && items[i].edits.isEmpty {
-            items[i].status = .review
-        } else {
-            items[i].status = .ready
-        }
+        items[i].status = expected && faces == 0 ? .noFaces : items[i].doubts > 0 ? .review : .ready
     }
 
     // MARK: the picture
@@ -482,8 +449,8 @@ final class Store {
     /// Coalesced: while one preview is being made, only the latest change follows.
     func refreshPreview() {
         guard let item = current, item.hasPlan else {
-            preview = current?.thumb
-            previewStale = step != .sensitivity && current.map { !$0.analysed && $0.status != .error } ?? false
+            preview = nil
+            previewStale = false
             return
         }
         if playing { return }
@@ -493,18 +460,34 @@ final class Store {
             return
         }
         previewInFlight = true
-        let id = item.id, edit = editing, settings = settings
-        let outline = step == .sensitivity && !edit
+        let id = item.id, settings = settings
+        // What to leave uncovered: everything while the original is held, or
+        // the one box being checked.
+        let peek = peeking
+        let open = checking.flatMap { c in boxes.first { $0.id == c } }?.owner
         Task {
             var image: CGImage?
-            if let url = item.videoURL, let plan = item.videoPlan {
+            if let url = item.videoURL, var plan = item.videoPlan {
+                if peek {
+                    plan.tracks = []
+                    plan.manual = []
+                } else if case let .track(t) = open {
+                    plan.setTrackEnabled(t, false)
+                }
                 image = try? await engine.previewVideo(url, plan: plan, index: item.index ?? 0, pts: item.pts,
-                                                       settings: settings, outline: outline, plain: edit)
-            } else if let source = item.source, let plan = item.plan {
-                image = try? await engine.preview(source, plan: plan, settings: settings, outline: outline, plain: edit)
+                                                       settings: settings)
+            } else if let source = item.source, var plan = item.plan {
+                if peek {
+                    plan.boxes = []
+                } else if case let .found(key) = open {
+                    plan.boxes.removeAll { $0.source == .auto && Edits.key($0) == key }
+                }
+                image = try? await engine.preview(source, plan: plan, settings: settings)
             }
             previewInFlight = false
-            if id == currentID, !playing, let image { preview = image }
+            // A picture asked for before the button was released, or for a
+            // file that is gone, is not shown.
+            if id == currentID, !playing, peek == peeking, let image { preview = image }
             if previewAgain {
                 previewAgain = false
                 refreshPreview()
@@ -521,6 +504,7 @@ final class Store {
         var start = item.index ?? 0
         if start >= plan.frameCount - 1 { start = 0 }
         playing = true
+        selection = nil
         let id = item.id, settings = settings, pts = item.pts
         playTask = Task {
             try? await engine.play(url, plan: plan, from: start, pts: pts, settings: settings) { index, image in
@@ -531,7 +515,9 @@ final class Store {
                     self.previewStale = false
                 }
             }
+            guard !Task.isCancelled else { return }
             playing = false
+            if let item = current { boxes = boxes(of: item) }
             refreshPreview()
         }
     }
@@ -541,6 +527,8 @@ final class Store {
         playing = false
         playTask?.cancel()
         playTask = nil
+        if let item = current { boxes = boxes(of: item) }
+        refreshPreview()
     }
 
     /// Video: move the playhead and show that frame.
@@ -548,110 +536,230 @@ final class Store {
         guard let id = currentID, let i = index(of: id) else { return }
         stopPlaying()
         items[i].index = max(0, min(frame, max(0, items[i].frameCount - 1)))
-        if editing { editBoxes = boxes(of: items[i]) }
+        boxes = boxes(of: items[i])
+        if let s = selection, !boxes.contains(where: { $0.id == s }) { selection = nil }
         refreshPreview()
     }
 
     // MARK: export
 
-    /// Render the clean file into the app's temporary folder, then hand it to
-    /// Files or to the share sheet.
-    func export(to destination: PendingExport.Destination) {
-        guard let id = currentID, let i = index(of: id), items[i].hasPlan, !items[i].busy else { return }
+    /// Render the clean files into the app's temporary folder, one after the
+    /// other, then hand them to Files or to the share sheet.
+    func export(_ ids: [UUID], to destination: PendingExport.Destination) {
+        let ids = ids.filter { id in items.contains { $0.id == id && $0.hasPlan && !$0.busy } }
+        guard exporting == nil, let first = ids.first else { return }
         stopPlaying()
-        items[i].status = .exporting
-        items[i].progress = 0
-        let item = items[i], settings = settings, name = item.outputName
-        let flag = CancelFlag()
+        for id in ids {
+            if let i = index(of: id) {
+                items[i].status = .exporting
+                items[i].progress = 0
+            }
+        }
+        let settings = settings, flag = CancelFlag()
         let task = Task {
+            var done: [(item: UUID, url: URL)] = []
+            var now = first
             do {
-                let file = try Videos.outputFile(name)
-                if let url = item.videoURL, let plan = item.videoPlan {
-                    try await engine.renderVideo(url, to: file, plan: plan, settings: settings, progress: { pct in
-                        Task { @MainActor in
-                            if let i = self.index(of: id), self.items[i].status == .exporting, self.items[i].progress != pct {
-                                self.items[i].progress = pct
-                                self.reportWork()
-                            }
-                        }
-                    }, cancelled: { flag.isSet })
-                } else if let source = item.source, let plan = item.plan {
-                    let data = try await engine.render(source, plan: plan, settings: settings)
-                    try data.write(to: file, options: .completeFileProtection)
+                for id in ids {
+                    now = id
+                    exporting?.now = id
+                    guard let item = items.first(where: { $0.id == id }) else { continue }
+                    let file = try Videos.outputFile(item.outputName)
+                    done.append((id, file))
+                    try await write(item, to: file, settings: settings, flag: flag)
                 }
                 exporting = nil
                 reportWork()
-                guard index(of: id) != nil else { return Videos.discard(file) }
-                pendingExport = PendingExport(item: id, destination: destination, name: name, file: file)
+                pendingExport = PendingExport(destination: destination, files: done)
             } catch {
                 exporting = nil
                 reportWork()
-                guard let i = index(of: id) else { return }
+                for f in done { Videos.discard(f.url) }
+                for id in ids { if let i = index(of: id) { settle(i) } }
                 if error is CancellationError || flag.isSet {
-                    settle(i)
-                    notice = L.interrupted
-                } else {
+                    if !ids.allSatisfy({ index(of: $0) == nil }) { notice = L.interrupted }
+                } else if let i = index(of: now) {
                     fail(i, error)
                 }
             }
         }
-        exporting = (id, task, flag)
+        exporting = (Set(ids), first, task, flag)
         reportWork()
+    }
+
+    private func write(_ item: Item, to file: URL, settings: Settings, flag: CancelFlag) async throws {
+        let id = item.id
+        if let url = item.videoURL, let plan = item.videoPlan {
+            try await engine.renderVideo(url, to: file, plan: plan, settings: settings, progress: { pct in
+                Task { @MainActor in
+                    if let i = self.index(of: id), self.items[i].status == .exporting, self.items[i].progress != pct {
+                        self.items[i].progress = pct
+                        self.reportWork()
+                    }
+                }
+            }, cancelled: { flag.isSet })
+        } else if let source = item.source, let plan = item.plan {
+            let data = try await engine.render(source, plan: plan, settings: settings)
+            if flag.isSet { throw CancellationError() }
+            try data.write(to: file, options: .completeFileProtection)
+        }
     }
 
     /// The sheet closed: saved or shared, or cancelled (back to ready).
     func finishExport(_ done: Bool) {
         guard let pending = pendingExport else { return }
         pendingExport = nil
-        Videos.discard(pending.file)
-        guard let i = index(of: pending.item) else { return }
-        if done {
-            items[i].status = .exported
-            items[i].exportedAs = pending.destination == .files ? L.saved : L.shared
-            confirmedOnce = true
-        } else {
+        for f in pending.files {
+            Videos.discard(f.url)
+            guard let i = index(of: f.item) else { continue }
             settle(i)
+            if done {
+                items[i].status = .exported
+                items[i].exportedAs = pending.destination == .files ? L.saved : L.shared
+            }
         }
     }
 
-    // MARK: correcting boxes by hand
+    // MARK: covering and uncovering by hand
 
-    func startEditing() {
-        guard let item = current, item.hasPlan, !item.busy else { return }
-        stopPlaying()
-        editSnapshot = item.edits
-        selection = nil
-        editing = true
-        editBoxes = boxes(of: item)
-        refreshPreview()
+    var selectedBox: EditBox? { boxes.first { $0.id == selection } }
+
+    /// A still finger on the picture, at `p` in the file's pixels. On a box:
+    /// an uncertain one is checked, any other selected (or let go). Elsewhere:
+    /// that spot is covered. `reach` is half a fingertip in the same pixels.
+    func tap(_ p: CGPoint, reach: CGFloat) {
+        guard let item = current, item.analysed, !playing, checking == nil else { return }
+        let under = boxes.filter { box in
+            // Small boxes answer to a whole fingertip.
+            let dx = max(0, reach - box.rect.width / 2), dy = max(0, reach - box.rect.height / 2)
+            return box.rect.insetBy(dx: -dx, dy: -dy).contains(p)
+        }
+        if let hit = under.min(by: { distance($0.rect, p) < distance($1.rect, p) }) {
+            if hit.uncertain {
+                check(hit)
+            } else {
+                selection = selection == hit.id ? nil : hit.id
+            }
+            return
+        }
+        // Video: a track switched off by mistake comes back.
+        if let t = trackOff(at: p) { return toggleTrack(t) }
+        addBox(around: p)
     }
 
-    func endEditing(keep: Bool) {
-        guard editing else { return }
-        if !keep, let snapshot = editSnapshot, let id = currentID, let i = index(of: id) {
-            items[i].edits = snapshot
+    private func distance(_ r: CGRect, _ p: CGPoint) -> CGFloat { hypot(r.midX - p.x, r.midY - p.y) }
+
+    private func trackOff(at p: CGPoint) -> Int? {
+        guard let item = current, let plan = item.videoPlan else { return nil }
+        return plan.tracks.first { t in
+            guard !t.enabled, let b = Tracking.coverage(t, extend: plan.extendFrames,
+                                                        frameCount: plan.frameCount)[item.index ?? 0] else { return false }
+            return CGRect(x: b.x, y: b.y, width: b.w, height: b.h).contains(p)
+        }?.id
+    }
+
+    /// As large as the other faces, or a fair guess when there are none.
+    func addBox(around p: CGPoint) {
+        guard let size = current?.size else { return }
+        let sides = boxes.filter { !$0.uncertain }.map { max($0.rect.width, $0.rect.height) }.sorted()
+        let side = max(24, sides.isEmpty ? min(size.width, size.height) * 0.12 : sides[sides.count / 2])
+        let w = min(side, size.width), h = min(side, size.height)
+        addBox(CGRect(x: min(max(0, p.x - w / 2), size.width - w), y: min(max(0, p.y - h / 2), size.height - h),
+                      width: w, height: h))
+    }
+
+    // MARK: checking the uncertain ones
+
+    /// Look at the first uncertain box of the file on screen, then at the
+    /// next, and (`all`) at those of the other files.
+    func startChecking(all: Bool) {
+        checkingAll = all
+        nextCheck()
+    }
+
+    func stopChecking() { checking = nil }
+
+    private func check(_ box: EditBox) {
+        checkingAll = false
+        selection = nil
+        stopPlaying()
+        checking = box.id
+    }
+
+    private func nextCheck() {
+        selection = nil
+        checking = nil
+        if let item = current, item.doubts > 0 {
+            if let flag = item.videoPlan?.flags.first(where: { $0.track != nil }), let frame = flag.frame {
+                seek(to: frame)
+                checking = flag.track.map { "t\($0)" }
+            } else {
+                checking = boxes.first(where: \.uncertain)?.id
+            }
+            return
+        }
+        if checkingAll, let next = items.first(where: { $0.status == .review }) {
+            currentID = next.id
+            nextCheck()
+        }
+    }
+
+    /// The answer to "Is it a face?".
+    func answer(isFace: Bool) {
+        guard let box = boxes.first(where: { $0.id == checking }) else { return stopChecking() }
+        let all = checkingAll
+        if isFace { confirm([box]) } else { removeBox(box) }
+        checkingAll = all
+        nextCheck()
+    }
+
+    /// Keep everything uncertain covered, without looking at each one.
+    func keepAllDoubts() {
+        let ids = checkingAll ? items.filter { $0.status == .review }.map(\.id) : [currentID].compactMap { $0 }
+        for id in ids {
+            guard let i = index(of: id) else { continue }
+            items[i].undo.append(items[i].edits)
+            items[i].edits.confirmed.formUnion(doubtKeys(items[i]))
             rebuild(i)
         }
-        editSnapshot = nil
-        editing = false
-        selection = nil
-        editBoxes = []
+        checking = nil
         refreshPreview()
     }
 
-    var selectedBox: EditBox? { editBoxes.first { $0.id == selection } }
+    private func confirm(_ list: [EditBox]) {
+        guard let item = current else { return }
+        var keys: Set<String> = []
+        for box in list {
+            switch box.owner {
+            case let .found(key): keys.insert(key)
+            case let .track(id): keys.formUnion(trackKeys(item, id))
+            default: break
+            }
+        }
+        edit { $0.edits.confirmed.formUnion(keys) }
+    }
 
-    /// What the editor draws (worker.edit_boxes): every box, with who owns it.
-    /// For a video, the boxes at the frame on screen, switched-off tracks included.
-    private func boxes(of item: Item) -> [EditBox] {
+    private func trackKeys(_ item: Item, _ id: Int) -> [String] {
+        item.videoPlan?.tracks.first { $0.id == id }?.detections.map { Edits.detectionKey($0.key, $0.value) } ?? []
+    }
+
+    private func doubtKeys(_ item: Item) -> [String] {
+        if let v = item.videoPlan { return Set(v.flags.compactMap(\.track)).flatMap { trackKeys(item, $0) } }
+        guard let plan = item.plan else { return [] }
+        return Set(plan.flags.compactMap(\.box)).map { Edits.key(plan.boxes[$0]) }
+    }
+
+    /// Every covered box (worker.edit_boxes), with who owns it. For a video,
+    /// those at a frame, by default the one on screen.
+    private func boxes(of item: Item, at frame: Int? = nil) -> [EditBox] {
         func rect(_ b: Box) -> CGRect { CGRect(x: b.x, y: b.y, width: b.w, height: b.h) }
         if let plan = item.videoPlan {
-            let frame = item.index ?? 0
+            let frame = frame ?? item.index ?? 0
             let flagged = Set(plan.flags.compactMap(\.track))
             var out: [EditBox] = []
-            for t in plan.tracks {
+            for t in plan.tracks where t.enabled {
                 if let b = Tracking.coverage(t, extend: plan.extendFrames, frameCount: plan.frameCount)[frame] {
-                    out.append(EditBox(id: "t\(t.id)", owner: .track(t.id), rect: rect(b), enabled: t.enabled,
+                    out.append(EditBox(id: "t\(t.id)", owner: .track(t.id), rect: rect(b),
                                        uncertain: flagged.contains(t.id)))
                 }
             }
@@ -678,18 +786,30 @@ final class Store {
 
     private func edit(_ change: (inout Item) -> Void) {
         guard let id = currentID, let i = index(of: id) else { return }
+        notice = nil
+        items[i].undo.append(items[i].edits)
         change(&items[i])
         rebuild(i)
-        editBoxes = boxes(of: items[i])
         refreshPreview()
     }
 
-    /// A box drawn on the picture: on a photo it covers that area; on a video
+    var canUndo: Bool { !(current?.undo.isEmpty ?? true) }
+
+    func undo() {
+        guard let id = currentID, let i = index(of: id), let last = items[i].undo.popLast() else { return }
+        items[i].edits = last
+        selection = nil
+        rebuild(i)
+        refreshPreview()
+    }
+
+    /// A box put by hand: on a photo it covers that area; on a video
     /// it covers it, still, for the whole video (the span can then be narrowed).
     func addBox(_ rect: CGRect) {
         guard let item = current else { return }
         if item.kind == .video {
             let j = item.edits.manual.count
+            stopPlaying()
             edit { $0.edits.manual.append(ManualRange(start: 0, end: max(0, $0.frameCount - 1), box: Edits.box(rect))) }
             selection = "m\(j)"
         } else {
@@ -706,7 +826,7 @@ final class Store {
                 $0.edits.removed.insert(key)
                 $0.edits.added.append(Edits.box(rect))
             }
-            selection = "b\(editBoxes.count - 1)"   // the drawn one is last
+            selection = "b\(boxes.count - 1)"   // the drawn one is last
         case let .drawn(j):
             edit { if $0.edits.added.indices.contains(j) { $0.edits.added[j] = Edits.box(rect) } }
         case let .manual(j):
@@ -716,8 +836,7 @@ final class Store {
         }
     }
 
-    /// Delete: a photo box or a manual video box goes away; a track is switched
-    /// off (or on again).
+    /// Uncover: a photo box or a manual video box goes away; a track is switched off.
     func removeBox(_ box: EditBox) {
         switch box.owner {
         case let .found(key):
@@ -730,6 +849,7 @@ final class Store {
             selection = nil
             edit { if $0.edits.manual.indices.contains(j) { $0.edits.manual.remove(at: j) } }
         case let .track(id):
+            selection = nil
             toggleTrack(id)
         }
     }
@@ -777,7 +897,7 @@ final class Store {
     /// background (BackgroundWork); when there is none left, the end of it.
     private func reportWork() {
         let remaining = items.filter { $0.status == .waiting || $0.status == .analyzing }.count
-        if let e = exporting, let i = index(of: e.id) {
+        if let e = exporting, let i = index(of: e.now) {
             // A photo is written in a moment: no need to ask iOS for time.
             guard items[i].videoURL != nil else { return }
             work(Double(items[i].progress) / 100, L.bgExporting)
@@ -801,15 +921,15 @@ final class Store {
     }
 
     /// The app left the screen: the work goes on if iOS granted the time
-    /// (detection then on the CPU), otherwise it stops and starts again on
+    /// (detection runs on the CPU, which iOS allows there), otherwise it stops and starts again on
     /// return. Decoded pictures are dropped, and the copies nothing needs removed.
     func didEnterBackground() {
         active = false
+        peeking = false
         stopPlaying()
-        engine.inBackground.set(true)
         if !background.granted { stopWork() }
         Task { await engine.forget() }
-        Privacy.clearCopies(keeping: Set(items.compactMap(\.videoURL)).union(pendingExport.map { [$0.file] } ?? []))
+        Privacy.clearCopies(keeping: Set(items.compactMap(\.videoURL)).union(pendingExport?.urls ?? []))
         Privacy.scrub(defaults)
     }
 }

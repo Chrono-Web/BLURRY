@@ -70,6 +70,10 @@ own Apple ID, free.
 2. Open it with AltStore or SideStore. With a free Apple ID the app must be refreshed every
    7 days: AltStore does it for you while AltServer runs on your computer.
 
+Choose photos and videos and Blurry shows them already covered: tap a face it missed to cover it,
+tap a covered area to move, resize or uncover it, then export. In photos the iOS app also looks
+for faces that are tilted or upside down.
+
 The iOS app covers photos and videos (MP4, MOV, M4V) with its own engine written in Swift,
 checked against the desktop engine on every change. What changes on a phone is in the
 [threat model](THREAT_MODEL.md#iphone-and-ipad).

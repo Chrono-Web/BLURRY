@@ -18,3 +18,6 @@ Face boxes in `annotations.json` were checked by hand on 2026-10-03.
 Test videos are not stored: the tests build them from these images (`tests/media.py`).
 
 Real media of real people go in `tests/fixtures/private/`, which git ignores.
+
+The iOS introduction (`welcome-before`, `welcome-after` in `ios/Blurry/Assets.xcassets`) uses a
+crop of `iss038_crew.jpg`, as it is and with the faces covered.
