@@ -1,10 +1,13 @@
-import Foundation
+import UIKit
 
 /// Interface strings in Italian and English, following the system language.
 /// No localisation framework: a plain table, as in the Mac app
 /// (macos/Sources/Blurry/Strings.swift).
 enum L {
     static let italian = Locale.preferredLanguages.first?.hasPrefix("it") ?? false
+
+    /// "telefono" would be wrong on iPad.
+    @MainActor private static var onPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     private static func t(_ it: String, _ en: String) -> String { italian ? it : en }
 
@@ -13,7 +16,7 @@ enum L {
     static var choosePhotos: String { t("Scegli foto e video", "Choose Photos and Videos") }
     static var chooseFiles: String { t("Prendi dai File", "Take from Files") }
     static var addFiles: String { t("Aggiungi foto o video", "Add photos or videos") }
-    static var offline: String { t("Tutto resta sul telefono, senza rete", "Everything stays on this device, offline") }
+    @MainActor static var offline: String { t("Tutto resta \(onPad ? "sull'iPad" : "sul telefono"), senza rete", "Everything stays on this device, offline") }
     static var madeBy: String { t("Fatta da Chrono: chi siamo e perché", "Made by Chrono: who we are and why") }
     static func skipped(_ n: Int) -> String {
         italian ? (n == 1 ? "1 file ignorato: formato non supportato." : "\(n) file ignorati: formato non supportato.")
@@ -195,7 +198,7 @@ enum L {
         t("Guarda sempre il risultato: per coprirne un altro basta toccarlo.",
           "Always look at the result: to cover another one, just tap it.")
     }
-    static var welcomePrivacyTitle: String { t("Niente esce dal telefono", "Nothing leaves this device") }
+    @MainActor static var welcomePrivacyTitle: String { t("Niente esce \(onPad ? "dall'iPad" : "dal telefono")", "Nothing leaves this device") }
     static var welcomePrivacy: String {
         t("Nessuna rete, nessun account. Posizione, data e audio si tolgono da soli.",
           "No network, no account. Position, date and sound are removed for you.")

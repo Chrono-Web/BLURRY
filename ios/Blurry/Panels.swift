@@ -1,5 +1,55 @@
 import SwiftUI
 
+/// The page of a panel: a title and one button to close it. In a sheet the
+/// navigation bar holds them; inline (iPad) a bar of its own does, because the
+/// items of a nested navigation stack end up in the bar of the whole screen.
+private struct PanelPage<Content: View>: View {
+    @Environment(\.horizontalSizeClass) private var width
+    let title: String
+    let symbol: String
+    let label: String
+    /// Done sits on the right, close on the left, as in the system's sheets.
+    let trailing: Bool
+    var disabled = false
+    let close: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if width == .compact {
+            NavigationStack {
+                content
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: trailing ? .confirmationAction : .cancellationAction) { button }
+                    }
+            }
+        } else {
+            VStack(spacing: 14) {
+                Text(title)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .overlay(alignment: trailing ? .trailing : .leading) {
+                        button
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.circle)
+                            .controlSize(.large)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+                content
+            }
+        }
+    }
+
+    private var button: some View {
+        Button(action: close) { Image(systemName: symbol) }
+            .accessibilityLabel(label)
+            .disabled(disabled)
+    }
+}
+
 /// How faces are covered and looked for. Every change shows at once on the
 /// picture above.
 struct LookPanel: View {
@@ -8,7 +58,7 @@ struct LookPanel: View {
 
     var body: some View {
         @Bindable var store = store
-        NavigationStack {
+        PanelPage(title: L.look, symbol: "checkmark", label: L.doneEditing, trailing: true, close: close) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -36,14 +86,6 @@ struct LookPanel: View {
                 .padding(.vertical, 8)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .navigationTitle(L.look)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button { close() } label: { Image(systemName: "checkmark") }
-                        .accessibilityLabel(L.doneEditing)
-                }
-            }
         }
     }
 
@@ -74,7 +116,8 @@ struct ExportPanel: View {
     private var pending: Bool { chosen.contains { !$0.hasPlan } }
 
     var body: some View {
-        NavigationStack {
+        PanelPage(title: L.export, symbol: "xmark", label: L.close, trailing: false,
+                  disabled: store.isExporting, close: close) {
             VStack(spacing: 14) {
                 if store.items.count > 1 {
                     Picker(L.export, selection: $all) {
@@ -93,15 +136,6 @@ struct ExportPanel: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
-            .navigationTitle(L.export)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { close() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel(L.close)
-                        .disabled(store.isExporting)
-                }
-            }
         }
         .interactiveDismissDisabled(store.isExporting)
         // The clean files are ready: this panel makes way for the system's sheet.

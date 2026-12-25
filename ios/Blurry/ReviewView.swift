@@ -150,7 +150,7 @@ struct ReviewView: View {
                 StatusRow(item: item)
                 if let box = store.selectedBox {
                     BoxActions(item: item, box: box)
-                        .frame(height: 120, alignment: .top)
+                        .frame(minHeight: 120, alignment: .top)
                 } else {
                     VStack(spacing: 10) {
                         Filmstrip(photos: $photos, files: $files)
@@ -308,14 +308,19 @@ private struct BoxActions: View {
     let box: EditBox
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(hint).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-            HStack(spacing: 10) {
-                Button { store.removeBox(box) } label: { Wide(L.uncover) }
-                if case let .manual(j) = box.owner {
+            // A row of their own: four in a row cut the words on iPhone.
+            if case let .manual(j) = box.owner {
+                HStack(spacing: 10) {
                     Button { store.setRange(j, start: true) } label: { Wide(L.startHere) }
                     Button { store.setRange(j, start: false) } label: { Wide(L.endHere) }
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+            }
+            HStack(spacing: 10) {
+                Button { store.removeBox(box) } label: { Wide(L.uncover) }
                 Button { store.selection = nil } label: { Wide(L.doneEditing) }.primaryAction()
             }
             .lineLimit(1)

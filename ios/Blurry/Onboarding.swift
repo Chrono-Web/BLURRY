@@ -12,7 +12,9 @@ struct WelcomeView: View {
                         .font(.largeTitle.bold())
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 28)
+                    // Not taller than this: on iPad the three lines below must show too.
                     BeforeAfter()
+                        .frame(maxWidth: .infinity, maxHeight: 340)
                     row("eye", L.welcomeCheckTitle, L.welcomeCheck)
                     row("lock", L.welcomePrivacyTitle, L.welcomePrivacy)
                     row("person.wave.2", L.welcomeLimitsTitle, L.welcomeLimits)
@@ -28,6 +30,7 @@ struct WelcomeView: View {
         }
         .frame(maxWidth: 520)
         .preferredColorScheme(.dark)
+        .pageSized()
     }
 
     private func row(_ symbol: String, _ title: String, _ text: String) -> some View {
